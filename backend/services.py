@@ -7,33 +7,85 @@ import jwt
 from config import db, SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_HOURS
 
 
-def get_category_and_gender(birth_date: datetime, gender: Optional[str] = "fem") -> tuple[str, str]:
+def get_category_and_gender(
+    birth_date: datetime,
+    gender: Optional[str] = "fem",
+    reference_date: Optional[datetime] = None,
+) -> tuple[str, str]:
     categorias = {
-        2014: 'alevin_1',
-        2013: 'alevin_2',
-        2012: 'infantil_1',
-        2011: 'infantil_2',
-        2010: 'junior_1',
-        2009: 'junior_2',
-        2008: 'junior_3',
-        2007: 'abs_jov',
-        2006: 'abs_jov',
-        2005: 'abs_1',
+        2018: 'prebenjamin',
+        2017: 'benjamin_1',
+        2016: 'benjamin_2',
+        2015: 'alevin_1',
+        2014: 'alevin_2',
+        2013: 'infantil_1',
+        2012: 'infantil_2',
+        2011: 'junior_1',
+        2010: 'junior_2',
+        2009: 'junior_3',
+        2008: 'abs_jov_1',
+        2007: 'abs_jov_2',
+        2006: 'abs',
     }
 
+    if isinstance(birth_date, str):
+        birth_date = datetime.fromisoformat(birth_date)
+    if isinstance(reference_date, str):
+        reference_date = datetime.fromisoformat(reference_date)
+
     anio_nacimiento = birth_date.year
-    hoy = datetime.now()
+    hoy = reference_date or datetime.now()
+    if hoy.tzinfo is not None:
+        hoy = hoy.replace(tzinfo=None)
 
     temporada_inicio = datetime(hoy.year, 9, 1)
     temporada_actual = hoy.year if hoy >= temporada_inicio else hoy.year - 1
-    REFERENCIA_TEMPORADA = 2025  # Actualizar cada temporada: +1 cuando el cohort más joven entre en alevin_1
+    REFERENCIA_TEMPORADA = 2026  # Actualizar cada temporada: +1 cuando el cohort más joven entre en alevin_1
     anio_categoria = anio_nacimiento - (temporada_actual - REFERENCIA_TEMPORADA)
 
     for año, categoria in categorias.items():
         if anio_categoria >= año:
             return categoria, gender
 
-    return 'abs_1', gender
+    return 'abs', gender
+
+
+CLUB_BEST_REFERENCE_SEASON = 2026
+CLUB_BEST_CATEGORY_BY_YEAR = [
+    (2018, 'prebenjamin'),
+    (2017, 'benjamin_1'),
+    (2016, 'benjamin_2'),
+    (2015, 'alevin_1'),
+    (2014, 'alevin_2'),
+    (2013, 'infantil_1'),
+    (2012, 'infantil_2'),
+    (2011, 'junior_1'),
+    (2010, 'junior_2'),
+    (2009, 'junior_3'),
+    (2008, 'abs'),
+]
+CLUB_BEST_CATEGORY_ORDER = [category for _, category in CLUB_BEST_CATEGORY_BY_YEAR]
+
+
+def get_club_best_category(birth_date: datetime, reference_date: Optional[datetime] = None) -> str:
+    if isinstance(birth_date, str):
+        birth_date = datetime.fromisoformat(birth_date)
+    if isinstance(reference_date, str):
+        reference_date = datetime.fromisoformat(reference_date)
+
+    hoy = reference_date or datetime.now()
+    if hoy.tzinfo is not None:
+        hoy = hoy.replace(tzinfo=None)
+
+    temporada_inicio = datetime(hoy.year, 9, 1)
+    temporada_actual = hoy.year if hoy >= temporada_inicio else hoy.year - 1
+    anio_categoria = birth_date.year - (temporada_actual - CLUB_BEST_REFERENCE_SEASON)
+
+    for anio, categoria in CLUB_BEST_CATEGORY_BY_YEAR:
+        if anio_categoria >= anio:
+            return categoria
+
+    return 'abs'
 
 
 def hash_password(password: str) -> str:
@@ -81,9 +133,29 @@ async def _minima_generic(collection_name, category, distance, style, time_secon
     if not doc:
         return False
 
+    candidates = [category]
+    # Compatibilidad entre convenciones usadas en colecciones
+    if category.endswith('_abs'):
+        candidates.append(category + '_1')
+    elif category.endswith('_abs_1'):
+        candidates.append(category[:-2])
+    if category.endswith('_abs_jov_1') or category.endswith('_abs_jov_2'):
+        candidates.append(category.rsplit('_', 1)[0])  # abs_jov (EH)
+    elif category.endswith('_abs_jov'):
+        candidates.extend([category + '_1', category + '_2'])
+
     for t in doc.get("tiempos", []):
-        if category in t:
-            return time_seconds < t["time_seconds"]
+        for key in candidates:
+            if key in t:
+                value = t[key]
+                if isinstance(value, dict):
+                    value = value.get("time_seconds")
+                elif not isinstance(value, (int, float)):
+                    # formato {"cat": "MM:SS,cc", "time_seconds": N}
+                    value = t.get("time_seconds")
+                if value is None:
+                    return False
+                return time_seconds < float(value)
 
     return False
 

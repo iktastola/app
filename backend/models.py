@@ -70,6 +70,32 @@ class SwimTime(SwimTimeBase):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class ClubBestsRequest(BaseModel):
+    gender: str = "fem"
+    category: Optional[str] = None
+    pool: Optional[int] = 25
+    style: Optional[str] = None
+
+
+class ClubBestsMark(BaseModel):
+    id: Optional[str] = None
+    swimmer_id: str
+    swimmer_name: str
+    distance: int
+    style: str
+    time_seconds: float
+    date: Optional[str] = None
+    competition: Optional[str] = None
+    pool: int
+    category: str
+    gender: str
+
+
+class ClubBestsResponse(BaseModel):
+    rows: List[ClubBestsMark]
+    categories: List[str]
+
+
 class LockerBase(BaseModel):
     swimmer_id: str
     pants_size: str
