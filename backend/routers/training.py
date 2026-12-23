@@ -354,9 +354,100 @@ def _seed_weeks():
     return [w(i, month, phase, micro, vol, zs, tech) for (i, month, phase, micro, vol, zs, tech) in rows]
 
 
-def _sample_sessions(plan_id):
-    return [
-        {"id":str(uuid.uuid4()),"plan_id":plan_id,"week_index":7,"date":None,"title":"Braza · técnica y ritmo","specialty":"braza","level":"junior/absoluto","objective":"Z2 técnica + Z4 ritmo de prueba","volume_m":3200,"status":"published","created_by":"seed","created_at":now_iso(),"updated_at":now_iso(),
+PHASE_LABEL = {"PRE":"Pre", "GENERAL":"General", "ESPECIFICO":"Específico", "COMPETICION":"Competición"}
+
+SPECIALTY_CFG = {
+    "braza": {"label":"Braza", "stroke":"braza", "short":50, "mid":100, "long":200, "rest":20,
+              "tech":"2 patada / 2 coordinación / 2 completo", "focus":"ritmo de prueba y viraje"},
+    "crol_sprint": {"label":"Crol sprint", "stroke":"crol", "short":25, "mid":50, "long":100, "rest":60,
+                    "tech":"progresivo + salida de bloque", "focus":"velocidad máxima y reacción"},
+    "crol_fondo_espalda": {"label":"Crol largas / Espalda", "stroke":"crol", "short":100, "mid":200, "long":400, "rest":20,
+                           "tech":"rolido bilateral y respiración", "focus":"neg split y ritmo de fondo"},
+    "espalda": {"label":"Espalda", "stroke":"espalda", "short":50, "mid":100, "long":200, "rest":25,
+                "tech":"alineación, rolido y viraje", "focus":"ritmo de prueba y técnica"},
+}
+
+
+def _item(reps, distance_m, stroke, zone, rest_s, notes=""):
+    return {"reps": reps, "distance_m": distance_m, "stroke": stroke,
+            "zone": f"Z{zone}", "rest_s": rest_s, "notes": notes}
+
+
+def _build_session(plan_id, week, specialty):
+    cfg = SPECIALTY_CFG[specialty]
+    z = week["zones"]
+    descarga = week["micro_type"] == "D"
+    phase = week["meso_phase"]
+    k = 0.6 if descarga else 1.0
+    if phase == "COMPETICION":
+        k *= 0.75
+    reps = lambda n: max(2, round(n * k))
+    rest = lambda base: base + (30 if descarga else 0)
+    stroke = cfg["stroke"]
+    active_z = [n for n in range(1, 7) if z.get(f"z{n}")]
+    z_label = "/".join(f"Z{n}" for n in active_z)
+
+    blocks = [{
+        "name": "Calentamiento",
+        "items": [_item(1, 600 if cfg["long"] >= 400 else 400, "variado", 1, 0,
+                        f"200 crol / 200 {stroke} / 200 suave") if cfg["long"] >= 400
+                  else _item(1, 400, "variado", 1, 0, "200 crol + 200 " + stroke)],
+    }]
+    if "TRABAJO_TECNICO" in week.get("tags", []):
+        blocks.append({
+            "name": "Técnica",
+            "items": [_item(reps(6), cfg["short"], stroke, 2, rest(cfg["rest"]), cfg["tech"])],
+        })
+
+    zone_specs = [
+        (2, cfg["long"], 20, "base aeróbica, ritmo estable"),
+        (3, cfg["mid"], 20, "aeróbico-umbral, neg split"),
+        (4, cfg["mid"], 30, "umbral, " + cfg["focus"]),
+        (5, cfg["mid"], 45, "ritmo de competición"),
+        (6, cfg["short"], 90, "velocidad máxima + salida"),
+    ]
+    for zn, dist, r_base, notes in zone_specs:
+        if not z.get(f"z{zn}"):
+            continue
+        n = reps(6 if zn in (2, 3) else 8)
+        if zn == 2:
+            n = reps(3 if dist >= 400 else 4)
+        blocks.append({
+            "name": {2:"Aeróbico", 3:"Aeróbico-umbral", 4:"Umbral", 5:"Ritmo de prueba", 6:"Velocidad"}[zn],
+            "items": [_item(n, dist, stroke, zn, rest(r_base),
+                            "recuperación activa" if descarga else notes)],
+        })
+
+    blocks.append({
+        "name": "Vuelta a la calma",
+        "items": [_item(1, 400 if cfg["long"] >= 400 else 200, "suave", 1, 0, "estirar y respirar")],
+    })
+    volume = sum(it["reps"] * it["distance_m"] for b in blocks for it in b["items"])
+    tipo = "Descarga" if descarga else "Carga"
+    return {
+        "id": str(uuid.uuid4()),
+        "plan_id": plan_id,
+        "week_index": week["week_index"],
+        "date": None,
+        "title": f"{cfg['label']} · {PHASE_LABEL.get(phase, phase)} {tipo}",
+        "specialty": specialty,
+        "level": "junior/absoluto",
+        "objective": f"{tipo} ({week['micro_type']}) · {z_label} · {cfg['focus']}",
+        "volume_m": volume,
+        "status": "published",
+        "seed": True,
+        "created_by": "seed",
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+        "blocks": blocks,
+    }
+
+
+def _sample_sessions(plan_id, weeks=None):
+    weeks = weeks if weeks is not None else _seed_weeks()
+    # Los 3 entrenos de referencia de la semana 7 (mostrados en el ejemplo)
+    featured = [
+        {"id":str(uuid.uuid4()),"plan_id":plan_id,"week_index":7,"date":None,"title":"Braza · técnica y ritmo","specialty":"braza","level":"junior/absoluto","objective":"Z2 técnica + Z4 ritmo de prueba","volume_m":3200,"status":"published","seed":True,"created_by":"seed","created_at":now_iso(),"updated_at":now_iso(),
          "blocks":[
             {"name":"Calentamiento","items":[{"reps":1,"distance_m":400,"stroke":"variado","zone":"Z1","rest_s":0,"notes":"200 crol + 200 braza"}]},
             {"name":"Técnica","items":[{"reps":6,"distance_m":50,"stroke":"braza","zone":"Z2","rest_s":20,"notes":"2 patada / 2 coordinación / 2 nado completo"}]},
@@ -364,7 +455,7 @@ def _sample_sessions(plan_id):
             {"name":"Velocidad","items":[{"reps":6,"distance_m":25,"stroke":"braza","zone":"Z6","rest_s":45,"notes":"salida + 15m explosivo"}]},
             {"name":"Vuelta a la calma","items":[{"reps":1,"distance_m":200,"stroke":"suave","zone":"Z1","rest_s":0,"notes":"estirar"}]},
          ]},
-        {"id":str(uuid.uuid4()),"plan_id":plan_id,"week_index":7,"date":None,"title":"Crol sprint · velocidad","specialty":"crol_sprint","level":"junior/absoluto","objective":"Z6 velocidad + reacción","volume_m":2800,"status":"published","created_by":"seed","created_at":now_iso(),"updated_at":now_iso(),
+        {"id":str(uuid.uuid4()),"plan_id":plan_id,"week_index":7,"date":None,"title":"Crol sprint · velocidad","specialty":"crol_sprint","level":"junior/absoluto","objective":"Z6 velocidad + reacción","volume_m":2800,"status":"published","seed":True,"created_by":"seed","created_at":now_iso(),"updated_at":now_iso(),
          "blocks":[
             {"name":"Calentamiento","items":[{"reps":1,"distance_m":400,"stroke":"crol","zone":"Z1","rest_s":0,"notes":""},{"reps":4,"distance_m":50,"stroke":"crol","zone":"Z2","rest_s":20,"notes":"progresivo 1-4"}]},
             {"name":"Activación","items":[{"reps":4,"distance_m":25,"stroke":"crol","zone":"Z3","rest_s":30,"notes":"build"}]},
@@ -372,7 +463,7 @@ def _sample_sessions(plan_id):
             {"name":"Potencia salidas","items":[{"reps":6,"distance_m":15,"stroke":"crol","zone":"Z6","rest_s":60,"notes":"salida de bloque + llegada"}]},
             {"name":"Vuelta a la calma","items":[{"reps":1,"distance_m":300,"stroke":"suave","zone":"Z1","rest_s":0,"notes":""}]},
          ]},
-        {"id":str(uuid.uuid4()),"plan_id":plan_id,"week_index":7,"date":None,"title":"Fondo crol/espalda · aeróbico-umbral","specialty":"crol_fondo_espalda","level":"junior/absoluto","objective":"Z2 base + Z3/Z4 umbral","volume_m":5000,"status":"published","created_by":"seed","created_at":now_iso(),"updated_at":now_iso(),
+        {"id":str(uuid.uuid4()),"plan_id":plan_id,"week_index":7,"date":None,"title":"Fondo crol/espalda · aeróbico-umbral","specialty":"crol_fondo_espalda","level":"junior/absoluto","objective":"Z2 base + Z3/Z4 umbral","volume_m":5000,"status":"published","seed":True,"created_by":"seed","created_at":now_iso(),"updated_at":now_iso(),
          "blocks":[
             {"name":"Calentamiento","items":[{"reps":1,"distance_m":600,"stroke":"variado","zone":"Z1","rest_s":0,"notes":"200 crol/200 espalda/200 crol pull"}]},
             {"name":"Aeróbico","items":[{"reps":3,"distance_m":400,"stroke":"crol","zone":"Z2","rest_s":20,"notes":"ritmo estable"},{"reps":4,"distance_m":200,"stroke":"espalda","zone":"Z2","rest_s":20,"notes":"técnica de rolido"}]},
@@ -380,6 +471,14 @@ def _sample_sessions(plan_id):
             {"name":"Vuelta a la calma","items":[{"reps":1,"distance_m":400,"stroke":"suave","zone":"Z1","rest_s":0,"notes":"50 espalda / 50 crol"}]},
          ]},
     ]
+    featured_keys = {(7, s["specialty"]) for s in featured}
+    out = list(featured)
+    for week in weeks:
+        for specialty in SPECIALTY_CFG:
+            if (week["week_index"], specialty) in featured_keys:
+                continue
+            out.append(_build_session(plan_id, week, specialty))
+    return out
 
 
 async def ensure_training_template(database):
@@ -403,9 +502,10 @@ async def ensure_training_template(database):
             {"$setOnInsert": wd},
             upsert=True,
         )
-    count = await database.training_sessions.count_documents({"plan_id": plan_id})
-    if count == 0:
-        for sd in _sample_sessions(plan_id):
+    existing_keys = {(s.get("week_index"), s.get("specialty"))
+                     for s in await database.training_sessions.find({"plan_id": plan_id}, {"_id": 0, "week_index": 1, "specialty": 1}).to_list(2000)}
+    for sd in _sample_sessions(plan_id, weeks):
+        if (sd["week_index"], sd["specialty"]) not in existing_keys:
             await database.training_sessions.insert_one(sd)
 
 
