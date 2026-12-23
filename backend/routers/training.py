@@ -284,36 +284,74 @@ async def my_sessions(current_user: User = Depends(get_current_user)):
 
 # ---------- Seed template ----------
 def _seed_weeks():
-    # condensed 46-week structure based on the uploaded plan
-    def w(i, month, phase, mtype, c, d, z, tags, comp=None):
-        return {"week_index":i,"label":f"Semana {i}","month":month,"meso_phase":phase,"meso_type":phase,"micro_type":mtype,
-                "sessions_water":c,"sessions_dry":d,"zones":z,"tags":tags,"competition":comp,"notes":"","date_start":None}
-    Z = lambda *zs: {f"z{k}": (f"z{k}" in zs) for k in [1,2,3,4,5,6]}
-    T_TECH = "TRABAJO_TECNICO"; T_VEL = "VELOCIDAD_REACCION"
+    # 46 microciclos del "Plan de entrenamiento absoluto 2022-2023" (SEP-JUL)
+    def w(i, month, phase, c, d, zs, tech=True):
+        return {
+            "week_index": i,
+            "label": f"Semana {i}",
+            "month": month,
+            "meso_phase": phase,
+            "meso_type": phase,
+            "micro_type": c,
+            "sessions_water": d[0],
+            "sessions_dry": d[1],
+            "zones": {f"z{k}": (k in zs) for k in [1, 2, 3, 4, 5, 6]},
+            "tags": (["TRABAJO_TECNICO"] if tech else []) + ["VELOCIDAD_REACCION"],
+            "competition": None,
+            "notes": "",
+            "date_start": None,
+        }
+
+    # (semana, mes, mesociclo, micro C/D, (agua, seco), zonas, trabajo_tec)
     rows = [
-        w(1,"SEP","PRE","C",4,3,Z("z1","z2","z6"),[T_VEL]), w(2,"SEP","PRE","C",5,3,Z("z1","z2","z6"),[T_VEL]), w(3,"SEP","PRE","C",6,3,Z("z1","z2","z6"),[T_VEL]),
-        w(4,"OCT","PRE","C",6,4,Z("z1","z2","z6"),[T_VEL]), w(5,"OCT","PRE","D",5,4,Z("z1","z2","z6"),[T_TECH,T_VEL]),
-        w(6,"OCT","GENERAL","C",8,4,Z("z1","z2","z6"),[T_TECH,T_VEL]), w(7,"OCT","GENERAL","C",9,4,Z("z1","z2","z6"),[T_TECH,T_VEL]), w(8,"NOV","GENERAL","C",7,3,Z("z1","z2","z6"),[T_TECH,T_VEL]),
-        w(9,"NOV","GENERAL","C",9,4,Z("z1","z2","z6"),[T_TECH,T_VEL]), w(10,"NOV","GENERAL","D",8,3,Z("z1","z2","z6"),[T_TECH,T_VEL]),
-        w(11,"NOV","GENERAL","C",9,4,Z("z1","z2","z3","z6"),[T_TECH,T_VEL]), w(12,"DIC","GENERAL","C",9,4,Z("z1","z2","z3","z6"),[T_TECH,T_VEL]), w(13,"DIC","GENERAL","C",9,4,Z("z1","z2","z3","z6"),[T_TECH,T_VEL]),
-        w(14,"DIC","GENERAL","C",9,4,Z("z1","z2","z3","z4","z6"),[T_TECH,T_VEL]), w(15,"DIC","GENERAL","D",8,3,Z("z1","z2","z3","z4","z6"),[T_TECH,T_VEL]),
-        w(16,"ENE","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(17,"ENE","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(18,"ENE","ESPECIFICO","D",8,3,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(19,"ENE","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(20,"FEB","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(21,"FEB","ESPECIFICO","D",8,3,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(22,"FEB","COMPETICION","C",6,2,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(23,"FEB","COMPETICION","C",7,2,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(24,"FEB","COMPETICION","D",6,2,Z("z1","z2","z5","z6"),[T_TECH,T_VEL]), w(25,"MAR","COMPETICION","C",6,1,Z("z1","z2","z5","z6"),[T_TECH,T_VEL]),
-        w(26,"MAR","COMPETICION","D",3,0,Z("z1","z2","z5","z6"),[T_TECH,T_VEL]), w(27,"MAR","COMPETICION","C",3,1,Z("z1","z2","z6"),[T_TECH,T_VEL]),
-        w(28,"MAR","GENERAL","C",9,4,Z("z1","z2","z6"),[T_TECH,T_VEL]), w(29,"ABR","GENERAL","C",9,4,Z("z1","z2","z6"),[T_TECH,T_VEL]), w(30,"ABR","GENERAL","C",12,6,Z("z1","z2","z6"),[T_TECH,T_VEL]),
-        w(31,"ABR","GENERAL","D",8,3,Z("z1","z2","z3","z6"),[T_TECH,T_VEL]), w(32,"ABR","GENERAL","C",9,4,Z("z1","z2","z3","z4","z6"),[T_TECH,T_VEL]), w(33,"MAY","GENERAL","C",9,4,Z("z1","z2","z3","z4","z6"),[T_TECH,T_VEL]),
-        w(34,"MAY","GENERAL","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(35,"MAY","GENERAL","D",8,3,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(36,"MAY","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(37,"JUN","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(38,"JUN","ESPECIFICO","D",8,3,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(39,"JUN","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(40,"JUN","ESPECIFICO","C",9,4,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(41,"JUL","ESPECIFICO","D",8,3,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(42,"JUL","COMPETICION","C",8,3,Z("z1","z2","z3","z4","z5","z6"),[T_TECH,T_VEL]), w(43,"JUL","COMPETICION","C",8,3,Z("z1","z2","z4","z5","z6"),[T_TECH,T_VEL]),
-        w(44,"JUL","COMPETICION","C",8,2,Z("z1","z2","z5","z6"),[T_TECH,T_VEL]), w(45,"JUL","COMPETICION","D",6,1,Z("z1","z2","z5","z6"),[T_TECH,T_VEL]),
-        w(46,"JUL","COMPETICION","D",5,0,Z("z1","z2","z5","z6"),[T_TECH,T_VEL]),
+        (1,  "SEP", "PRE",         "C", (4, 3),  (1, 2, 6),      False),
+        (2,  "SEP", "PRE",         "C", (5, 3),  (1, 2, 6),      False),
+        (3,  "SEP", "PRE",         "C", (6, 3),  (1, 2, 6),      True),
+        (4,  "OCT", "PRE",         "C", (6, 4),  (1, 2, 6),      False),
+        (5,  "OCT", "GENERAL",     "D", (5, 4),  (1, 2, 6),      True),
+        (6,  "OCT", "GENERAL",     "C", (8, 4),  (1, 2, 6),      True),
+        (7,  "OCT", "GENERAL",     "C", (9, 4),  (1, 2, 6),      True),
+        (8,  "NOV", "GENERAL",     "C", (7, 3),  (1, 2, 6),      True),
+        (9,  "NOV", "GENERAL",     "C", (9, 4),  (1, 2, 6),      True),
+        (10, "NOV", "GENERAL",     "D", (8, 3),  (1, 2, 6),      True),
+        (11, "NOV", "GENERAL",     "C", (9, 4),  (1, 2, 3, 6),   True),
+        (12, "DIC", "GENERAL",     "C", (9, 4),  (1, 2, 3, 6),   True),
+        (13, "DIC", "GENERAL",     "C", (9, 4),  (1, 2, 3, 6),   True),
+        (14, "DIC", "GENERAL",     "C", (9, 4),  (1, 2, 3, 4, 6),True),
+        (15, "DIC", "GENERAL",     "D", (8, 3),  (1, 2, 3, 4, 6),True),
+        (16, "ENE", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (17, "ENE", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (18, "ENE", "ESPECIFICO",  "D", (8, 3),  (1, 2, 3, 4, 5, 6), True),
+        (19, "ENE", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (20, "FEB", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (21, "FEB", "ESPECIFICO",  "D", (8, 3),  (1, 2, 3, 4, 5, 6), True),
+        (22, "FEB", "COMPETICION", "C", (6, 2),  (1, 2, 3, 4, 5, 6), True),
+        (23, "FEB", "COMPETICION", "C", (7, 2),  (1, 2, 3, 4, 5, 6), True),
+        (24, "FEB", "COMPETICION", "D", (6, 2),  (1, 2, 5, 6),   True),
+        (25, "MAR", "COMPETICION", "C", (6, 1),  (1, 2, 5, 6),   True),
+        (26, "MAR", "COMPETICION", "D", (3, 0),  (1, 2, 5, 6),   True),
+        (27, "MAR", "COMPETICION", "C", (3, 1),  (1, 2, 6),      True),
+        (28, "MAR", "GENERAL",     "C", (9, 4),  (1, 2, 6),      True),
+        (29, "ABR", "GENERAL",     "C", (9, 4),  (1, 2, 6),      True),
+        (30, "ABR", "GENERAL",     "C", (12, 6), (1, 2, 6),      True),
+        (31, "ABR", "GENERAL",     "D", (8, 3),  (1, 2, 3, 6),   True),
+        (32, "ABR", "GENERAL",     "C", (9, 4),  (1, 2, 3, 4, 6),True),
+        (33, "MAY", "GENERAL",     "C", (9, 4),  (1, 2, 3, 4, 6),True),
+        (34, "MAY", "GENERAL",     "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (35, "MAY", "GENERAL",     "D", (8, 3),  (1, 2, 3, 4, 5, 6), True),
+        (36, "MAY", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (37, "JUN", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (38, "JUN", "ESPECIFICO",  "D", (8, 3),  (1, 2, 3, 5, 6), True),
+        (39, "JUN", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (40, "JUN", "ESPECIFICO",  "C", (9, 4),  (1, 2, 3, 4, 5, 6), True),
+        (41, "JUL", "ESPECIFICO",  "D", (8, 3),  (1, 2, 3, 4, 5, 6), True),
+        (42, "JUL", "COMPETICION", "C", (8, 3),  (1, 2, 3, 4, 5, 6), True),
+        (43, "JUL", "COMPETICION", "C", (8, 3),  (1, 2, 4, 5, 6), True),
+        (44, "JUL", "COMPETICION", "C", (8, 2),  (1, 2, 5, 6),   True),
+        (45, "JUL", "COMPETICION", "D", (6, 1),  (1, 2, 5, 6),   True),
+        (46, "JUL", "COMPETICION", "D", (5, 0),  (1, 2, 5, 6),   True),
     ]
-    return rows
+    return [w(i, month, phase, micro, vol, zs, tech) for (i, month, phase, micro, vol, zs, tech) in rows]
 
 
 def _sample_sessions(plan_id):
@@ -344,21 +382,36 @@ def _sample_sessions(plan_id):
     ]
 
 
+async def ensure_training_template(database):
+    """Carga la plantilla completa la primera vez; idempotente y no sobrescribe ediciones."""
+    name = "Absoluto 2022-2023 (plantilla)"
+    plan = await database.training_plans.find_one({"name": name}, {"_id": 0})
+    if not plan:
+        plan_id = str(uuid.uuid4())
+        await database.training_plans.insert_one({
+            "id": plan_id, "name": name, "group": "junior/absoluto", "season": "2022-2023",
+            "status": "published", "created_by": "system", "created_at": now_iso(), "updated_at": now_iso(),
+        })
+    else:
+        plan_id = plan["id"]
+    weeks = _seed_weeks()
+    for wd in weeks:
+        wd["plan_id"] = plan_id
+        wd["id"] = f"{plan_id}:w:{wd['week_index']}"
+        await database.training_weeks.update_one(
+            {"plan_id": plan_id, "week_index": wd["week_index"]},
+            {"$setOnInsert": wd},
+            upsert=True,
+        )
+    count = await database.training_sessions.count_documents({"plan_id": plan_id})
+    if count == 0:
+        for sd in _sample_sessions(plan_id):
+            await database.training_sessions.insert_one(sd)
+
+
 @router.post("/training-plans/seed-template")
 async def seed_template(current_user: User = Depends(get_current_user)):
     require_coach(current_user)
     existing = await db.training_plans.find_one({"name": "Absoluto 2022-2023 (plantilla)"}, {"_id": 0})
-    if existing:
-        return {"ok": True, "plan_id": existing["id"], "already": True}
-    plan_id = str(uuid.uuid4())
-    doc = {"id": plan_id, "name": "Absoluto 2022-2023 (plantilla)", "group": "junior/absoluto", "season": "2022-2023",
-           "status": "published", "created_by": current_user.id, "created_at": now_iso(), "updated_at": now_iso()}
-    await db.training_plans.insert_one(doc)
-    weeks = _seed_weeks()
-    for w in weeks:
-        w["plan_id"] = plan_id
-        w["id"] = f"{plan_id}:w:{w['week_index']}"
-        await db.training_weeks.insert_one(w)
-    for s in _sample_sessions(plan_id):
-        await db.training_sessions.insert_one(s)
-    return {"ok": True, "plan_id": plan_id, "already": False}
+    await ensure_training_template(db)
+    return {"ok": True, "plan_id": existing["id"] if existing else (await db.training_plans.find_one({"name": "Absoluto 2022-2023 (plantilla)"}))["id"], "already": bool(existing)}

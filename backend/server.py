@@ -52,6 +52,11 @@ async def startup_sepa_indexes():
         await ensure_indexes(db)
     except Exception as e:
         logger.error(f"SEPA: fallo creando índices: {e}")
+    from routers.training import ensure_training_template
+    try:
+        await ensure_training_template(db)
+    except Exception as e:
+        logger.error(f"Training: fallo cargando plantilla: {e}")
 
 
 @app.on_event("shutdown")
