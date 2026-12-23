@@ -5,7 +5,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from config import db, client, logger
 from deps import get_current_user
-from routers import auth, users, times, lockers, admin, minimas, club_bests
+from routers import auth, users, times, lockers, admin, minimas, club_bests, training
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -28,6 +28,7 @@ api_router.include_router(lockers.router)
 api_router.include_router(admin.router)
 api_router.include_router(minimas.router)
 api_router.include_router(club_bests.router)
+api_router.include_router(training.router)
 
 app.include_router(api_router)
 
