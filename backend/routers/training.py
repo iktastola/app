@@ -1,5 +1,9 @@
+import hashlib
+import json
+import re
 import uuid
 from datetime import datetime, timezone
+from enum import Enum
 from typing import List, Optional, Dict, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -19,6 +23,131 @@ def now_iso():
 def require_coach(user: User):
     if user.role not in ("admin", "coach"):
         raise HTTPException(status_code=403, detail="Solo entrenador/admin")
+
+
+# ---------- Enums ----------
+class MesoPhase(str, Enum):
+    PRE = "PRE"
+    GENERAL = "GENERAL"
+    ESPECIFICO = "ESPECIFICO"
+    COMPETICION = "COMPETICION"
+
+
+class MicroType(str, Enum):
+    CARGA = "C"
+    DESCARGA = "D"
+
+
+class WeekTag(str, Enum):
+    TRABAJO_TECNICO = "TRABAJO_TECNICO"
+    VELOCIDAD_REACCION = "VELOCIDAD_REACCION"
+
+
+class Month(str, Enum):
+    SEP = "SEP"
+    OCT = "OCT"
+    NOV = "NOV"
+    DIC = "DIC"
+    ENE = "ENE"
+    FEB = "FEB"
+    MAR = "MAR"
+    ABR = "ABR"
+    MAY = "MAY"
+    JUN = "JUN"
+    JUL = "JUL"
+
+
+class Specialty(str, Enum):
+    BRAZA = "braza"
+    CROL_SPRINT = "crol_sprint"
+    CROL_FONDO_ESPALDA = "crol_fondo_espalda"
+    ESPALDA = "espalda"
+    COMBI = "combi"
+    MARIPOSA = "mariposa"
+
+
+class WorkoutLevel(str, Enum):
+    JUNIOR_ABSOLUTO = "junior/absoluto"
+    INFANTIL_JUNIOR = "infantil/junior"
+    ALEVIN_INFANTIL = "alevin/infantil"
+    ABSOLUTO = "absoluto"
+    JUNIOR = "junior"
+    INFANTIL = "infantil"
+
+
+class Stroke(str, Enum):
+    CROL = "crol"
+    ESPALDA = "espalda"
+    BRAZA = "braza"
+    MARIPOSA = "mariposa"
+    COMBINADO = "combinado"
+    VARIADO = "variado"
+    SUAVE = "suave"
+    PATADAS = "patadas"
+    PULL = "pull"
+
+
+class Zone(str, Enum):
+    Z1 = "Z1"
+    Z2 = "Z2"
+    Z3 = "Z3"
+    Z4 = "Z4"
+    Z5 = "Z5"
+    Z6 = "Z6"
+
+
+class DistanceM(int, Enum):
+    D25 = 25
+    D50 = 50
+    D75 = 75
+    D100 = 100
+    D150 = 150
+    D200 = 200
+    D250 = 250
+    D300 = 300
+    D400 = 400
+    D500 = 500
+    D600 = 600
+    D750 = 750
+    D800 = 800
+    D1000 = 1000
+    D1200 = 1200
+    D1500 = 1500
+    D2000 = 2000
+    D3000 = 3000
+    D4000 = 4000
+    D5000 = 5000
+
+
+class RestS(int, Enum):
+    R0 = 0
+    R15 = 15
+    R20 = 20
+    R30 = 30
+    R45 = 45
+    R60 = 60
+    R90 = 90
+    R120 = 120
+    R180 = 180
+
+
+class BlockName(str, Enum):
+    CALENTAMIENTO = "Calentamiento"
+    TECNICA = "Técnica"
+    ACTIVACION = "Activación"
+    AEROBICO = "Aeróbico"
+    AEROBICO_UMBRAL = "Aeróbico-umbral"
+    UMBRAL = "Umbral"
+    RITMO_DE_PRUEBA = "Ritmo de prueba"
+    VELOCIDAD = "Velocidad"
+    PRINCIPAL = "Principal"
+    POTENCIA = "Potencia"
+    VUELTA_A_LA_CALMA = "Vuelta a la calma"
+
+
+class WorkoutStatus(str, Enum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
 
 
 # ---------- Models ----------
@@ -84,6 +213,76 @@ class AssignIn(BaseModel):
     date: Optional[str] = None
 
 
+class TemplateItemIn(BaseModel):
+    reps: int = Field(ge=1, le=100)
+    distance_m: DistanceM
+    stroke: Stroke
+    zone: Optional[Zone] = None
+    rest_s: RestS = RestS.R0
+    notes: str = ""
+
+
+class TemplateBlockIn(BaseModel):
+    name: BlockName
+    items: List[TemplateItemIn] = Field(default_factory=list)
+
+
+class TemplateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    objective: str = ""
+    specialty: Specialty = Specialty.COMBI
+    level: WorkoutLevel = WorkoutLevel.JUNIOR_ABSOLUTO
+    phase: Optional[MesoPhase] = None
+    blocks: List[TemplateBlockIn] = Field(default_factory=list)
+    status: WorkoutStatus = WorkoutStatus.DRAFT
+
+
+class AssociateTemplateIn(BaseModel):
+    template_id: str
+    date: Optional[str] = None
+
+
+TEMPLATE_CONTENT_FIELDS = (
+    "title", "objective", "specialty", "level", "phase",
+    "blocks", "volume_m", "distances",
+)
+
+
+def _template_stats(blocks: List[Dict[str, Any]]):
+    distances = set()
+    volume = 0
+    for b in blocks:
+        for it in b.get("items", []):
+            d = int(it.get("distance_m") or 0)
+            r = int(it.get("reps") or 0)
+            if d:
+                distances.add(d)
+            volume += r * d
+    return sorted(distances), volume
+
+
+def _template_doc_from_in(data: TemplateIn) -> dict:
+    doc = data.model_dump(mode="json")
+    doc["distances"], doc["volume_m"] = _template_stats(doc["blocks"])
+    return doc
+
+
+def _merge_template_content(session: dict, templates: Dict[str, dict]) -> dict:
+    tid = session.get("template_id")
+    tpl = templates.get(tid) if tid else None
+    if not tpl:
+        return session
+    return {**session, **{k: tpl[k] for k in TEMPLATE_CONTENT_FIELDS if k in tpl}}
+
+
+async def _load_templates_for_sessions(sessions: List[dict]) -> Dict[str, dict]:
+    tids = list(dict.fromkeys(s.get("template_id") for s in sessions if s.get("template_id")))
+    if not tids:
+        return {}
+    docs = await db.training_templates.find({"id": {"$in": tids}}, {"_id": 0}).to_list(1000)
+    return {d["id"]: d for d in docs}
+
+
 # ---------- Plans ----------
 @router.get("/training-plans")
 async def list_plans(current_user: User = Depends(get_current_user)):
@@ -123,14 +322,16 @@ async def get_plan(plan_id: str, current_user: User = Depends(get_current_user))
         raise HTTPException(status_code=404, detail="Plan no encontrado")
     weeks = await db.training_weeks.find({"plan_id": plan_id}, {"_id": 0}).sort("week_index", 1).to_list(500)
     sessions = await db.training_sessions.find({"plan_id": plan_id}, {"_id": 0}).sort([("week_index", 1), ("created_at", 1)]).to_list(1000)
+    templates = await _load_templates_for_sessions(sessions)
     # attach assignments summary
-    for s in sessions:
+    for i, s in enumerate(sessions):
+        sessions[i] = _merge_template_content(s, templates)
         assigns = await db.training_assignments.find({"session_id": s["id"]}, {"_id": 0}).to_list(500)
         swimmer_ids = []
         for a in assigns:
             swimmer_ids.extend(a.get("swimmer_ids", []))
-        s["assigned_swimmer_ids"] = list(dict.fromkeys(swimmer_ids))
-        s["assignment_count"] = len(s["assigned_swimmer_ids"])
+        sessions[i]["assigned_swimmer_ids"] = list(dict.fromkeys(swimmer_ids))
+        sessions[i]["assignment_count"] = len(sessions[i]["assigned_swimmer_ids"])
     return {"plan": plan, "weeks": weeks, "sessions": sessions}
 
 
@@ -256,6 +457,114 @@ async def assign_session(plan_id: str, session_id: str, data: AssignIn, current_
     return {"ok": True, "assigned_swimmer_ids": valid_ids, "assignment": doc}
 
 
+@router.post("/training-plans/{plan_id}/weeks/{week_index}/sessions")
+async def associate_template(plan_id: str, week_index: int, data: AssociateTemplateIn, current_user: User = Depends(get_current_user)):
+    require_coach(current_user)
+    if not await db.training_weeks.find_one({"plan_id": plan_id, "week_index": week_index}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=404, detail="Semana no encontrada en el plan")
+    tpl = await db.training_templates.find_one({"id": data.template_id}, {"_id": 0})
+    if not tpl:
+        raise HTTPException(status_code=404, detail="Entreno de biblioteca no encontrado")
+    already = await db.training_sessions.find_one(
+        {"plan_id": plan_id, "week_index": week_index, "template_id": data.template_id},
+        {"_id": 0, "id": 1},
+    )
+    if already:
+        raise HTTPException(status_code=409, detail="Este entreno ya está asociado a esa semana")
+    sid = str(uuid.uuid4())
+    doc = {k: tpl[k] for k in TEMPLATE_CONTENT_FIELDS if k in tpl}
+    doc.update({
+        "id": sid,
+        "plan_id": plan_id,
+        "week_index": week_index,
+        "template_id": tpl["id"],
+        "date": data.date,
+        "status": tpl.get("status", "draft"),
+        "created_by": current_user.id,
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    })
+    await db.training_sessions.insert_one(doc)
+    doc.pop("_id", None)
+    doc["assigned_swimmer_ids"] = []
+    doc["assignment_count"] = 0
+    return doc
+
+
+# ---------- Workout library (templates) ----------
+@router.get("/training-templates")
+async def list_templates(
+    q: str = "",
+    distance: Optional[int] = None,
+    specialty: Optional[Specialty] = None,
+    level: Optional[WorkoutLevel] = None,
+    phase: Optional[MesoPhase] = None,
+    stroke: Optional[Stroke] = None,
+    zone: Optional[Zone] = None,
+    current_user: User = Depends(get_current_user),
+):
+    query: Dict[str, Any] = {}
+    if q.strip():
+        rx = re.compile(re.escape(q.strip()), re.IGNORECASE)
+        query["$or"] = [{"title": rx}, {"objective": rx}]
+    if distance is not None:
+        query["distances"] = distance
+    if specialty:
+        query["specialty"] = specialty.value
+    if level:
+        query["level"] = level.value
+    if phase:
+        query["phase"] = phase.value
+    if stroke:
+        query["blocks.items.stroke"] = stroke.value
+    if zone:
+        query["blocks.items.zone"] = zone.value
+    docs = await db.training_templates.find(query, {"_id": 0}).sort("updated_at", -1).to_list(1000)
+    for d in docs:
+        d["usage_count"] = await db.training_sessions.count_documents({"template_id": d["id"]})
+    return docs
+
+
+@router.post("/training-templates", status_code=201)
+async def create_template(data: TemplateIn, current_user: User = Depends(get_current_user)):
+    require_coach(current_user)
+    doc = _template_doc_from_in(data)
+    doc.update({
+        "id": str(uuid.uuid4()),
+        "created_by": current_user.id,
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    })
+    await db.training_templates.insert_one(doc)
+    doc.pop("_id", None)
+    doc["usage_count"] = 0
+    return doc
+
+
+@router.put("/training-templates/{template_id}")
+async def update_template(template_id: str, data: TemplateIn, current_user: User = Depends(get_current_user)):
+    require_coach(current_user)
+    doc = _template_doc_from_in(data)
+    doc["updated_at"] = now_iso()
+    res = await db.training_templates.update_one({"id": template_id}, {"$set": doc})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Entreno de biblioteca no encontrado")
+    out = await db.training_templates.find_one({"id": template_id}, {"_id": 0})
+    out["usage_count"] = await db.training_sessions.count_documents({"template_id": template_id})
+    return out
+
+
+@router.delete("/training-templates/{template_id}")
+async def delete_template(template_id: str, current_user: User = Depends(get_current_user)):
+    require_coach(current_user)
+    sids = [s["id"] for s in await db.training_sessions.find({"template_id": template_id}, {"_id": 0, "id": 1}).to_list(2000)]
+    await db.training_sessions.delete_many({"template_id": template_id})
+    if sids:
+        await db.training_assignments.delete_many({"session_id": {"$in": sids}})
+    await db.training_templates.delete_one({"id": template_id})
+    return {"ok": True, "removed_sessions": len(sids)}
+
+
 # ---------- My sessions (swimmer) ----------
 @router.get("/my-sessions")
 async def my_sessions(current_user: User = Depends(get_current_user)):
@@ -269,13 +578,14 @@ async def my_sessions(current_user: User = Depends(get_current_user)):
             p = await db.training_plans.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "group": 1})
             if p:
                 plans[pid] = p
+    templates = await _load_templates_for_sessions(sessions)
     by_id = {s["id"]: s for s in sessions}
     out = []
     for a in assigns:
         s = by_id.get(a["session_id"])
         if not s:
             continue
-        item = {**s, "assignment": a, "plan": plans.get(s.get("plan_id"))}
+        item = {**_merge_template_content(s, templates), "assignment": a, "plan": plans.get(s.get("plan_id"))}
         out.append(item)
     # sort by date/week desc
     out.sort(key=lambda x: (x.get("assignment", {}).get("date") or "", x.get("week_index", 0)), reverse=True)
@@ -481,8 +791,81 @@ def _sample_sessions(plan_id, weeks=None):
     return out
 
 
+BLOCK_NAME_ALIASES = {
+    "Principal velocidad": BlockName.VELOCIDAD.value,
+    "Potencia salidas": BlockName.POTENCIA.value,
+}
+
+
+def _nearest_int_enum(enum_cls, value):
+    values = [e.value for e in enum_cls]
+    try:
+        return enum_cls(int(value)).value
+    except (ValueError, TypeError):
+        return min(values, key=lambda v: abs(v - int(value)))
+
+
+def _normalize_seed_template(sd: dict) -> dict:
+    blocks = []
+    for b in sd.get("blocks", []):
+        items = []
+        for it in b.get("items", []):
+            items.append({
+                "reps": max(1, min(100, int(it.get("reps") or 1))),
+                "distance_m": _nearest_int_enum(DistanceM, it.get("distance_m") or 25),
+                "stroke": Stroke(it.get("stroke")).value if it.get("stroke") in Stroke._value2member_map_ else Stroke.CROL.value,
+                "zone": Zone(it["zone"]).value if it.get("zone") in Zone._value2member_map_ else None,
+                "rest_s": _nearest_int_enum(RestS, it.get("rest_s") or 0),
+                "notes": it.get("notes", ""),
+            })
+        name = BLOCK_NAME_ALIASES.get(b.get("name"), b.get("name"))
+        blocks.append({
+            "name": BlockName(name).value if name in BlockName._value2member_map_ else BlockName.PRINCIPAL.value,
+            "items": items,
+        })
+    distances, volume = _template_stats(blocks)
+    return {
+        "title": sd["title"],
+        "objective": sd.get("objective", ""),
+        "specialty": Specialty(sd["specialty"]).value if sd.get("specialty") in Specialty._value2member_map_ else Specialty.COMBI.value,
+        "level": WorkoutLevel(sd.get("level", "junior/absoluto")).value,
+        "phase": sd.get("meso_phase") if sd.get("meso_phase") in MesoPhase._value2member_map_ else None,
+        "blocks": blocks,
+        "distances": distances,
+        "volume_m": volume,
+        "status": WorkoutStatus.PUBLISHED.value,
+    }
+
+
+async def _ensure_training_library(database):
+    samples = _sample_sessions("library", _seed_weeks())
+    seen_keys = set()
+    for sd in samples:
+        doc = _normalize_seed_template(sd)
+        key = "featured:" + doc["specialty"] if sd.get("title") and "·" in sd["title"] and sd.get("week_index") == 7 else None
+        content_key = hashlib.md5(json.dumps(doc["blocks"], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+        seed_key = key or f"gen:{doc['specialty']}:{doc['phase']}:{content_key}"
+        if seed_key in seen_keys:
+            continue
+        seen_keys.add(seed_key)
+        full = {
+            **doc,
+            "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"astola:training-template:{seed_key}")),
+            "seed_key": seed_key,
+            "created_by": "system",
+            "created_at": now_iso(),
+            "updated_at": now_iso(),
+        }
+        await database.training_templates.update_one(
+            {"id": full["id"]},
+            {"$setOnInsert": full},
+            upsert=True,
+        )
+
+
 async def ensure_training_template(database):
     """Carga la plantilla completa la primera vez; idempotente y no sobrescribe ediciones."""
+    await _ensure_training_library(database)
     name = "Absoluto 2022-2023 (plantilla)"
     plan = await database.training_plans.find_one({"name": name}, {"_id": 0})
     if not plan:
